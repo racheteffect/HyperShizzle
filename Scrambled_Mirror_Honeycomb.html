@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090b10">
+  <title>Scrambled Mirror — Seamless Honeycomb (Right Controls)</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #07080b; color: #f3f4f7; }
+    #output { display: block; width: 100vw; height: 100vh; height: 100dvh; background: #0b0c0f; }
+    #output.selecting { touch-action: none; cursor: crosshair; }
+    #cropBar { position: fixed; z-index: 5; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); width: min(360px, calc(100vw - 24px)); padding: 12px 14px; border: 1px solid rgba(255,255,255,.24); border-radius: 14px; background: rgba(9,12,18,.93); text-align: center; box-shadow: 0 8px 30px #000a; }
+    #cropBar[hidden] { display: none; }
+    #cropBar p { font-size: 12px; line-height: 1.4; color: #d7dfed; margin: 0 0 10px; }
+    #cropBar .buttons { margin: 0; }
+    #cropLabel { color: #a9caff; font-size: 12px; min-height: 17px; margin: -3px 0 10px; }
+    .cropbuttons { margin-bottom: 0; }
+    #camera { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    #header { position: fixed; z-index: 4; top: max(10px, env(safe-area-inset-top)); right: 12px; width: min(360px, calc(100vw - 24px)); display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; pointer-events: none; }
+    .pill { border: 1px solid rgba(255,255,255,.15); border-radius: 11px; background: rgba(7,9,14,.83); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); padding: 8px 11px; font-size: 12px; line-height: 1.4; }
+    #state { pointer-events: auto; max-width: calc(100% - 126px); overflow-wrap: anywhere; }
+    #toggle { pointer-events: auto; flex: none; padding: 9px 13px; }
+    #panel { position: fixed; z-index: 3; top: calc(max(10px, env(safe-area-inset-top)) + 54px); right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); transform: none; width: min(360px, calc(100vw - 24px)); padding: 16px; max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - 66px - max(12px, env(safe-area-inset-bottom))); overflow: auto; background: rgba(12,15,22,.94); border: 1px solid rgba(255,255,255,.17); border-radius: 17px; box-shadow: 0 12px 55px #000b; backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); }
+    #panel[hidden] { display: none; }
+    #intro { position: fixed; left: 50%; top: 39%; transform: translate(-50%,-50%); width: min(330px, 85vw); text-align: center; pointer-events: none; }
+    #intro[hidden] { display: none; }
+    #intro strong { font-size: clamp(24px, 7vw, 34px); letter-spacing: -.02em; }
+    #intro p { color: #b6bdc9; font-size: 14px; line-height: 1.6; margin: 10px 0 0; }
+    h1 { font-size: 16px; margin: 0 0 13px; letter-spacing: .01em; }
+    .buttons { display: flex; gap: 8px; margin: 0 0 16px; }
+    button { background: #2a303d; border: 1px solid #4d5669; border-radius: 10px; color: white; font: inherit; font-size: 14px; min-height: 42px; padding: 9px 13px; cursor: pointer; }
+    button.primary { background: #285ba8; border-color: #5488df; font-weight: 650; }
+    button:disabled { opacity: .48; cursor: default; }
+    button:focus-visible, input:focus-visible { outline: 2px solid #b6d4ff; outline-offset: 3px; }
+    .grow { flex: 1; }
+    .setting { margin: 12px 0 17px; }
+    .setting-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .setting-head label, .setting-head output { font-size: 13px; }
+    .setting-head output { font-variant-numeric: tabular-nums; color: #a9caff; }
+    input[type=range] { width: 100%; accent-color: #8cb9ff; touch-action: pan-x; }
+    .toggles { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 13px; margin-top: 7px; }
+    .toggles label { font-size: 13px; display: flex; align-items: center; gap: 5px; }
+    input[type=checkbox] { width: 16px; height: 16px; accent-color: #94bfff; }
+    .help { color: #b8bfca; font-size: 11px; line-height: 1.6; margin: 15px 0 0; }
+    #error { color: #ffc4c4; font-size: 12px; line-height: 1.45; margin-top: 10px; }
+    #error[hidden] { display: none; }
+    @media (max-height: 520px) { #panel { padding: 12px; } .setting { margin: 8px 0 10px; } .buttons { margin-bottom: 8px; } }
+    @media (max-width: 640px) {
+      #panel .buttons { flex-wrap: wrap; }
+      #panel .buttons > button { flex: 1 1 auto; }
+      #header { width: min(320px, calc(100vw - 16px)); right: 8px; }
+      #panel { right: 8px; width: min(320px, calc(100vw - 16px)); }
+      #cropBar { right: 8px; left: auto; transform: none; width: min(320px, calc(100vw - 16px)); }
+    }
+  </style>
+</head>
+<body>
+  <video id="camera" autoplay muted playsinline aria-hidden="true"></video>
+  <canvas id="output" aria-label="Scrambled live camera image"></canvas>
+  <div id="intro"><strong>Scrambled Mirror</strong><p>Live selfie video, randomly reshuffled into seamless hexagonal facets. Select an elliptical face area and adjust true cross-facet blending.</p></div>
+  <header id="header">
+    <div class="pill" id="state" role="status" aria-live="polite">Camera off</div>
+    <button class="pill" id="toggle" type="button" aria-expanded="true">Hide controls</button>
+  </header>
+  <section id="panel" aria-label="Camera and image controls">
+    <h1>Scrambled Mirror · Seamless Honeycomb</h1>
+    <p style="margin: -4px 0 12px; color:#b8bfca; font-size:12px; line-height:1.45;">Controls are docked to the far right to keep the center clearer.</p>
+    <div class="buttons">
+      <button id="start" type="button" class="primary grow">Start camera</button>
+      <button id="stop" type="button" disabled>Stop</button>
+      <button id="fullscreen" type="button">Full screen</button>
+    </div>
+    <div class="setting">
+      <div class="buttons cropbuttons">
+        <button id="chooseCrop" type="button" class="primary grow" disabled>Choose face area</button>
+        <button id="resetCrop" type="button" disabled>Full camera</button>
+      </div>
+      <div id="cropLabel" aria-live="polite">Using full camera view</div>
+    </div>
+    <div class="setting">
+      <div class="setting-head"><label for="tiles">Hexagons across</label><output id="tiles-num" for="tiles">14</output></div>
+      <input id="tiles" type="range" min="4" max="20" step="1" value="14">
+    </div>
+    <div class="setting">
+      <div class="setting-head"><label for="speed">Reshuffles per second</label><output id="speed-num" for="speed">20</output></div>
+      <input id="speed" type="range" min="0" max="20" step="1" value="20">
+    </div>
+    <div class="setting">
+      <div class="setting-head"><label for="vivid">Vividness</label><output id="vivid-num" for="vivid">220%</output></div>
+      <input id="vivid" type="range" min="100" max="220" step="5" value="220">
+    </div>
+    <div class="setting">
+      <div class="setting-head"><label for="facetBlend">Facet blending</label><output id="facetBlend-num" for="facetBlend">18%</output></div>
+      <input id="facetBlend" type="range" min="0" max="100" step="1" value="18">
+    </div>
+    <div class="setting">
+      <div class="setting-head"><label for="softness">Ellipse edge softness</label><output id="softness-num" for="softness">0%</output></div>
+      <input id="softness" type="range" min="0" max="45" step="1" value="0">
+    </div>
+    <div class="setting">
+      <div class="setting-head"><label for="darkness">Background darkness</label><output id="darkness-num" for="darkness">0%</output></div>
+      <input id="darkness" type="range" min="0" max="100" step="1" value="0">
+    </div>
+    <div class="toggles">
+      <label><input id="rotate" type="checkbox" checked> Rotate + flip</label>
+      <label><input id="mirror" type="checkbox" checked> Selfie mirror</label>
+      <label><input id="seams" type="checkbox" checked> Show hex guides</label>
+    </div>
+    <div id="error" role="alert" hidden></div>
+    <p class="help">Choose face area to draw and resize a freely proportioned ellipse over your live camera view. The scrambled ellipse fits the screen without stretching. Facet blending genuinely mixes adjacent tile imagery across the boundaries; at 100% the hex grid becomes an almost continuous flow. The shape of the individual tiles becomes less distinct as blending increases. Ellipse edge softness fades the whole oval into the background; background darkness dims the original camera view outside it. Vividness raises saturation, contrast, and brightness. At 0 reshuffles, the arrangement freezes but the video keeps moving. No face detection, recording, or uploads. Stop if rapid changes cause discomfort.</p>
+  </section>
+  <aside id="cropBar" hidden aria-label="Choose camera region">
+    <p>Drag the ellipse to move it. Drag a corner of its bounding box to resize it, or drag outside to draw a new ellipse.</p>
+    <div class="buttons"><button id="applyCrop" class="primary grow" type="button">Use this area</button><button id="cancelCrop" type="button">Cancel</button></div>
+  </aside>
+  <script>
+  (() => {
+    'use strict';
+    const $ = id => document.getElementById(id);
+    const video = $('camera');
+    const canvas = $('output');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const source = document.createElement('canvas');
+    const sctx = source.getContext('2d', { alpha: false });
+    const preview = document.createElement('canvas');
+    const pctx = preview.getContext('2d', { alpha: false });
+    const texture = document.createElement('canvas');
+    const tctx = texture.getContext('2d', { alpha: false });
+    const layer = document.createElement('canvas');
+    const lctx = layer.getContext('2d', { alpha: true });
+    const crisp = document.createElement('canvas');
+    const cctx = crisp.getContext('2d', { alpha: true });
+    const sharpOverlay = document.createElement('canvas');
+    const octx = sharpOverlay.getContext('2d', { alpha: true });
+    const sharpMask = document.createElement('canvas');
+    const mctx = sharpMask.getContext('2d', { alpha: true });
+    const maskTile = document.createElement('canvas');
+    const mtctx = maskTile.getContext('2d', { alpha: true });
+    let maskKey = '';
+    const MAX_PIXELS = 280000;     // Less than one-third of a megapixel.
+    const MAX_FRAME_RATE = 20;      // Hard CPU budget: no more than 20 processed frames/s.
+    const FRAME_MS = 1000 / MAX_FRAME_RATE;
+    let stream = null, running = false, starting = false, frameId = 0;
+    let lastFrame = -Infinity, nextShuffle = -Infinity;
+    // Pointy-top hexagons form a close-packed grid. The radius is the distance
+    // from a hexagon's center to a top or bottom vertex.
+    let hexRadius = 0, bleed = 0, centers = [];
+    let places = new Int32Array(0), turns = new Uint8Array(0), flips = new Uint8Array(0);
+    let geometryKey = '';
+    // Normalized crop bounds in preview-space fractions. Free rectangular
+    // selection is allowed; the honeycomb output preserves that aspect ratio.
+    let crop = null, draftCrop = null, selecting = false, panelWasHidden = false;
+    let gesture = null;
+    let renderBox = { x: 0, y: 0, w: 1, h: 1 };
+    const MIN_CROP_W = 0.10;
+    const MIN_CROP_H = 0.10;
+    const clamp = (v, low, high) => Math.max(low, Math.min(high, v));
+    const centerCrop = () => ({ x: .24, y: .12, w: .52, h: .76 });
+
+    function updateCropControls() {
+      $('cropLabel').textContent = crop ? ('Using selected ellipse (' + Math.round(crop.w * 100) + '% × ' + Math.round(crop.h * 100) + '% of frame)') : 'Using full camera view';
+      $('resetCrop').disabled = !crop;
+      $('chooseCrop').disabled = !running;
+    }
+
+    function vividFilter() {
+      const vivid = Number($('vivid').value);
+      const extra = vivid - 100;
+      const saturation = vivid;
+      const contrast = 100 + extra * 0.35;
+      const brightness = 100 + extra * 0.08;
+      return `saturate(${saturation}%) contrast(${contrast.toFixed(1)}%) brightness(${brightness.toFixed(1)}%)`;
+    }
+
+    function updateRenderBox() {
+      const w = Math.max(1, canvas.width), h = Math.max(1, canvas.height);
+      if (!crop) {
+        renderBox = { x: 0, y: 0, w, h };
+        return;
+      }
+      // Crop bounds are preview fractions, not pixels: incorporate screen dimensions.
+      const aspect = Math.max(0.01, (crop.w * w) / (crop.h * h));
+      const boxAspect = w / h;
+      let rw, rh;
+      if (aspect > boxAspect) { rw = w; rh = w / aspect; }
+      else { rh = h; rw = h * aspect; }
+      renderBox = { x: (w - rw) / 2, y: (h - rh) / 2, w: rw, h: rh };
+    }
+
+
+    function setStatus(message) { $('state').textContent = message; }
+    function setError(message = '') { $('error').textContent = message; $('error').hidden = !message; }
+
+    function configureSize() {
+      const vw = Math.max(1, window.innerWidth);
+      const vh = Math.max(1, window.innerHeight);
+      const scale = Math.min(1, 580 / vw, Math.sqrt(MAX_PIXELS / (vw * vh)));
+      const w = Math.max(1, Math.round(vw * scale));
+      const h = Math.max(1, Math.round(vh * scale));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+        preview.width = w;
+        preview.height = h;
+      }
+      updateRenderBox();
+      const rw = Math.max(1, Math.round(renderBox.w));
+      const rh = Math.max(1, Math.round(renderBox.h));
+      if (texture.width !== rw || texture.height !== rh) {
+        texture.width = rw;
+        texture.height = rh;
+        layer.width = rw;
+        layer.height = rh;
+        crisp.width = rw;
+        crisp.height = rh;
+        sharpOverlay.width = rw;
+        sharpOverlay.height = rh;
+        sharpMask.width = rw;
+        sharpMask.height = rh;
+        maskKey = '';
+      }
+      const across = Number($('tiles').value);
+      const key = [w, h, rw, rh, across].join('/');
+      if (key === geometryKey) return;
+      geometryKey = key;
+      const r = hexRadius = rw / (Math.sqrt(3) * across);
+      const dx = Math.sqrt(3) * r, dy = 1.5 * r;
+      bleed = Math.ceil(2 * r + 3);
+      source.width = rw + 2 * bleed;
+      source.height = rh + 2 * bleed;
+
+      const next = [];
+      // Include partly visible boundary hexagons: no square tiles or gaps.
+      for (let row = -1; row <= Math.ceil(rh / dy) + 1; row++) {
+        const y = row * dy;
+        if (y + r < 0 || y - r > rh) continue;
+        const shift = ((row % 2 + 2) % 2) * dx / 2;
+        for (let col = -2; col <= Math.ceil(rw / dx) + 1; col++) {
+          const x = col * dx + shift;
+          if (x + dx / 2 < 0 || x - dx / 2 > rw) continue;
+          // Cover the entire bounding rectangle. The oval is masked AFTER
+          // scrambling so background pixels outside the ellipse never enter it.
+          next.push({ x, y });
+        }
+      }
+      centers = next;
+      const n = next.length;
+      places = new Int32Array(n);
+      turns = new Uint8Array(n);
+      flips = new Uint8Array(n);
+      maskKey = '';
+      reshuffle();
+    }
+
+    function reshuffle(clockTime = performance.now()) {
+      const n = places.length;
+      if (n < 2) return;
+      // Sattolo shuffle: one-to-one tile permutation without fixed positions.
+      for (let i = 0; i < n; i++) places[i] = i;
+      for (let i = n - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * i);
+        const old = places[i]; places[i] = places[j]; places[j] = old;
+      }
+      const rotate = $('rotate').checked;
+      for (let i = 0; i < n; i++) {
+        turns[i] = rotate ? (Math.random() * 6) | 0 : 0;
+        flips[i] = rotate ? (Math.random() * 2) | 0 : 0;
+      }
+      nextShuffle = clockTime + 1000 / Number($('speed').value);
+    }
+
+    function prepareVideoPreview() {
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (!vw || !vh) return false;
+      const w = preview.width, h = preview.height;
+      const targetAspect = w / h;
+      let sx = 0, sy = 0, sw = vw, sh = vh;
+      // The preview is exactly what the user selects from. Use the same
+      // center-cover transform regardless of the honeycomb tile density.
+      if (vw / vh > targetAspect) { sw = vh * targetAspect; sx = (vw - sw) / 2; }
+      else { sh = vw / targetAspect; sy = (vh - sh) / 2; }
+      pctx.save();
+      pctx.clearRect(0, 0, w, h);
+      pctx.filter = vividFilter();
+      if ($('mirror').checked) { pctx.translate(w, 0); pctx.scale(-1, 1); }
+      pctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
+      pctx.restore();
+      pctx.filter = 'none';
+      return true;
+    }
+
+    function prepareVideoFrame() {
+      let image = preview;
+      if (crop) {
+        const { x, y, w, h } = crop;
+        // Scramble the full crop, then apply the ellipse mask to the OUTPUT.
+        // This avoids blank tiles caused by reshuffling a pre-masked source.
+        tctx.drawImage(preview, x * preview.width, y * preview.height,
+                       w * preview.width, h * preview.height,
+                       0, 0, texture.width, texture.height);
+        image = texture;
+      }
+      // Repeat the fitted texture into the bleed around the output region.
+      // Edge hexagons can rotate without sampling outside the chosen image.
+      const pattern = sctx.createPattern(image, 'repeat');
+      sctx.save();
+      sctx.translate(bleed, bleed);
+      sctx.fillStyle = pattern;
+      sctx.fillRect(-bleed, -bleed, source.width, source.height);
+      sctx.restore();
+    }
+
+    function cropBox() {
+      const b = draftCrop;
+      return { x: b.x * canvas.width, y: b.y * canvas.height, w: b.w * canvas.width, h: b.h * canvas.height };
+    }
+
+    function drawSelection() {
+      const w = canvas.width, h = canvas.height;
+      ctx.drawImage(preview, 0, 0, w, h);
+      const b = cropBox();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, w, h);
+      ctx.ellipse(b.x + b.w / 2, b.y + b.h / 2, b.w / 2, b.h / 2, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(3,6,13,.57)';
+      ctx.fill('evenodd');
+      ctx.restore();
+      ctx.setLineDash([7, 6]);
+      ctx.strokeStyle = 'rgba(255,255,255,.30)';
+      ctx.lineWidth = Math.max(1.25, w / 320);
+      ctx.strokeRect(b.x, b.y, b.w, b.h);
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.ellipse(b.x + b.w / 2, b.y + b.h / 2, b.w / 2, b.h / 2, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(2, w / 180);
+      ctx.stroke();
+      ctx.fillStyle = '#98c6ff';
+      const r = Math.max(5, w / 65);
+      for (const px of [b.x, b.x+b.w]) {
+        for (const py of [b.y, b.y+b.h]) {
+          ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#092343'; ctx.lineWidth = 1.5; ctx.stroke();
+        }
+      }
+    }
+
+    function beginCrop() {
+      if (!running || selecting) return;
+      draftCrop = { ...(crop || centerCrop()) };
+      selecting = true;
+      panelWasHidden = $('panel').hidden;
+      $('panel').hidden = true;
+      $('toggle').hidden = true;
+      $('cropBar').hidden = false;
+      canvas.classList.add('selecting');
+      setStatus('Choose the elliptical camera area to scramble');
+    }
+    function endCrop(apply) {
+      if (!selecting) return;
+      if (apply) crop = { ...draftCrop };
+      if (apply) configureSize();
+      selecting = false;
+      draftCrop = null;
+      gesture = null;
+      canvas.classList.remove('selecting');
+      $('cropBar').hidden = true;
+      $('panel').hidden = panelWasHidden;
+      $('toggle').hidden = false;
+      $('toggle').textContent = panelWasHidden ? 'Controls' : 'Hide controls';
+      $('toggle').setAttribute('aria-expanded', String(!panelWasHidden));
+      updateCropControls();
+      setStatus(crop ? 'Live · selected-ellipse honeycomb shuffle' : 'Live · full-camera honeycomb shuffle');
+      nextShuffle = -Infinity;
+    }
+
+    function pointerPosition(event) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: clamp((event.clientX - rect.left) / rect.width, 0, 1),
+        y: clamp((event.clientY - rect.top) / rect.height, 0, 1), rect };
+    }
+    function moveGesture(event) {
+      if (!gesture || gesture.id !== event.pointerId || !draftCrop) return;
+      const p = pointerPosition(event);
+      const g = gesture;
+      if (g.mode === 'move') {
+        draftCrop.x = clamp(g.startCrop.x + p.x - g.start.x, 0, 1 - draftCrop.w);
+        draftCrop.y = clamp(g.startCrop.y + p.y - g.start.y, 0, 1 - draftCrop.h);
+      } else if (g.mode === 'corner') {
+        const px = clamp(p.x, g.signX > 0 ? g.anchorX + MIN_CROP_W : 0, g.signX > 0 ? 1 : g.anchorX - MIN_CROP_W);
+        const py = clamp(p.y, g.signY > 0 ? g.anchorY + MIN_CROP_H : 0, g.signY > 0 ? 1 : g.anchorY - MIN_CROP_H);
+        draftCrop = {
+          x: g.signX > 0 ? g.anchorX : px,
+          y: g.signY > 0 ? g.anchorY : py,
+          w: Math.abs(px - g.anchorX),
+          h: Math.abs(py - g.anchorY)
+        };
+      } else if (g.mode === 'new') {
+        let x1 = g.start.x, y1 = g.start.y, x2 = p.x, y2 = p.y;
+        if (Math.abs(x2 - x1) < MIN_CROP_W) x2 = x1 + (x2 >= x1 ? MIN_CROP_W : -MIN_CROP_W);
+        if (Math.abs(y2 - y1) < MIN_CROP_H) y2 = y1 + (y2 >= y1 ? MIN_CROP_H : -MIN_CROP_H);
+        x2 = clamp(x2, 0, 1);
+        y2 = clamp(y2, 0, 1);
+        draftCrop = {
+          x: Math.min(x1, x2), y: Math.min(y1, y2),
+          w: Math.max(MIN_CROP_W, Math.abs(x2 - x1)),
+          h: Math.max(MIN_CROP_H, Math.abs(y2 - y1))
+        };
+        draftCrop.w = Math.min(draftCrop.w, 1 - draftCrop.x);
+        draftCrop.h = Math.min(draftCrop.h, 1 - draftCrop.y);
+      }
+    }
+    canvas.addEventListener('pointerdown', (event) => {
+      if (!selecting || !draftCrop || gesture) return;
+      event.preventDefault();
+      const p = pointerPosition(event), b = draftCrop;
+      const corners = [
+        {x:b.x,y:b.y,anchorX:b.x+b.w,anchorY:b.y+b.h,signX:-1,signY:-1},
+        {x:b.x+b.w,y:b.y,anchorX:b.x,anchorY:b.y+b.h,signX:1,signY:-1},
+        {x:b.x,y:b.y+b.h,anchorX:b.x+b.w,anchorY:b.y,signX:-1,signY:1},
+        {x:b.x+b.w,y:b.y+b.h,anchorX:b.x,anchorY:b.y,signX:1,signY:1}
+      ];
+      const close = corners.find(c => Math.hypot((p.x-c.x)*p.rect.width, (p.y-c.y)*p.rect.height) <= 32);
+      if (close) gesture = { id:event.pointerId, mode:'corner', ...close };
+      else if (p.x>=b.x && p.x<=b.x+b.w && p.y>=b.y && p.y<=b.y+b.h) {
+        gesture = { id:event.pointerId, mode:'move', start:{x:p.x,y:p.y}, startCrop:{...b} };
+      } else gesture = { id:event.pointerId, mode:'new', start:{x:p.x,y:p.y}, startCrop:{...b} };
+      canvas.setPointerCapture(event.pointerId);
+    });
+    canvas.addEventListener('pointermove', (event) => {
+      if (selecting && gesture) { event.preventDefault(); moveGesture(event); }
+    });
+    function finishGesture(event) {
+      if (!gesture || gesture.id !== event.pointerId) return;
+      moveGesture(event);
+      // A simple tap outside the box recenters the previous selection.
+      if (gesture.mode === 'new') {
+        const p = pointerPosition(event), g = gesture;
+        if (Math.hypot((p.x-g.start.x)*p.rect.width, (p.y-g.start.y)*p.rect.height) < 9) {
+          const { w, h } = g.startCrop;
+          draftCrop = { x: clamp(p.x - w/2, 0, 1 - w), y: clamp(p.y - h/2, 0, 1 - h), w, h };
+        }
+      }
+      gesture = null;
+      if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    }
+    canvas.addEventListener('pointerup', finishGesture);
+    canvas.addEventListener('pointercancel', (event) => { if (gesture?.id === event.pointerId) gesture = null; });
+
+    function hexagonPath(context, x, y, r) {
+      context.moveTo(x, y - r);
+      for (let k = 1; k < 6; k++) {
+        const a = -Math.PI / 2 + k * Math.PI / 3;
+        context.lineTo(x + r * Math.cos(a), y + r * Math.sin(a));
+      }
+      context.closePath();
+    }
+
+    // This replaces the previous concentric hard-edged overlays, which made
+    // three MORE detectable hex borders. Blur the actual mosaic, then keep
+    // its centers detailed with a continuous, precomputed alpha feather.
+    // There are no painted edge bands or dark dividers in the blended result.
+    function rebuildCenterMask(blend) {
+      if (blend <= 0) return;
+      const key = [layer.width, layer.height, hexRadius.toFixed(3), blend,
+        centers.length].join('/');
+      if (key === maskKey) return;
+      maskKey = key;
+      const r = hexRadius;
+      const d = Math.max(2, Math.ceil(r * 2 + 2));
+      maskTile.width = maskTile.height = d;
+      const maskData = mtctx.createImageData(d, d);
+      const data = maskData.data;
+      const inner = 0.75 - 0.63 * blend;
+      const outer = 0.96 - 0.49 * blend;
+      for (let y = 0; y < d; y++) {
+        for (let x = 0; x < d; x++) {
+          const px = (x + .5 - d / 2) / r;
+          const py = (y + .5 - d / 2) / r;
+          // Distance measured in normalized pointy-hex coordinates: max=1
+          // at the boundary. The core fades out *before* the boundary.
+          const hx = Math.abs(px), hy = Math.abs(py);
+          const hexDistance = Math.max(hx / (Math.sqrt(3) / 2), hy + hx / Math.sqrt(3));
+          const t = clamp((hexDistance - inner) / Math.max(0.001, outer - inner), 0, 1);
+          const smoothed = t * t * (3 - 2 * t);
+          const alpha = 1 - smoothed;
+          const i = (y * d + x) * 4;
+          data[i] = 255; data[i+1] = 255; data[i+2] = 255;
+          data[i+3] = Math.round(255 * alpha);
+        }
+      }
+      mtctx.putImageData(maskData, 0, 0);
+      mctx.clearRect(0, 0, sharpMask.width, sharpMask.height);
+      for (const p of centers) {
+        mctx.drawImage(maskTile, p.x - d / 2, p.y - d / 2);
+      }
+    }
+
+    function buildMosaic(r, pad) {
+      cctx.clearRect(0, 0, crisp.width, crisp.height);
+      const clipRadius = r + 0.65; // small antialias overlap in crisp mode
+      for (let i = 0, n = centers.length; i < n; i++) {
+        const dest = centers[i], origin = centers[places[i]];
+        cctx.save();
+        cctx.translate(dest.x, dest.y);
+        cctx.beginPath();
+        hexagonPath(cctx, 0, 0, clipRadius);
+        cctx.clip();
+        if (turns[i]) cctx.rotate(turns[i] * Math.PI / 3);
+        if (flips[i]) cctx.scale(-1, 1);
+        cctx.drawImage(source, origin.x + pad - r, origin.y + pad - r,
+                       2 * r, 2 * r, -r, -r, 2 * r, 2 * r);
+        cctx.restore();
+      }
+      if ($('seams').checked) {
+        cctx.beginPath();
+        for (const pos of centers) hexagonPath(cctx, pos.x, pos.y, r);
+        cctx.strokeStyle = 'rgba(0,0,0,.70)';
+        cctx.lineWidth = 0.8;
+        cctx.stroke();
+      }
+    }
+
+    function mixFacets(blend, r) {
+      lctx.clearRect(0, 0, layer.width, layer.height);
+      if (blend === 0) {
+        lctx.drawImage(crisp, 0, 0);
+        return;
+      }
+      // A real Gaussian blur integrates pixels from BOTH sides of each edge.
+      // A fairly strong blur at maximum ensures the grid really disappears.
+      const blurPx = Math.max(0.4, r * (0.04 + 0.96 * Math.pow(blend, 1.2)));
+      lctx.save();
+      lctx.filter = `blur(${blurPx.toFixed(2)}px)`;
+      lctx.drawImage(crisp, 0, 0);
+      lctx.restore();
+
+      // Restore some fine detail only deep within each facet. This mask has
+      // a cubic smooth fade that reaches zero well BEFORE the cell boundaries.
+      // Fade the entire sharp-center contribution away at high blending.
+      // Otherwise isolated sharp islands look like artificial spots.
+      const detail = Math.pow(1 - blend, 1.8);
+      if (detail > 0.001) {
+        rebuildCenterMask(blend);
+        octx.clearRect(0, 0, sharpOverlay.width, sharpOverlay.height);
+        octx.drawImage(crisp, 0, 0);
+        octx.save();
+        octx.globalCompositeOperation = 'destination-in';
+        octx.drawImage(sharpMask, 0, 0);
+        octx.restore();
+        lctx.save();
+        lctx.globalAlpha = detail;
+        lctx.drawImage(sharpOverlay, 0, 0);
+        lctx.restore();
+      }
+    }
+
+    function maskEllipse() {
+      const w = layer.width, h = layer.height;
+      const softness = Number($('softness').value) / 100;
+      lctx.save();
+      lctx.globalCompositeOperation = 'destination-in';
+      lctx.translate(w / 2, h / 2);
+      lctx.scale(w / 2, h / 2);
+      if (softness === 0) {
+        lctx.beginPath();
+        lctx.arc(0, 0, 1, 0, Math.PI * 2);
+        lctx.fillStyle = '#fff';
+        lctx.fill();
+      } else {
+        // Transforming a simple radial alpha gradient yields an ellipse,
+        // with a soft fade only near its outer edge.
+        const gradient = lctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        gradient.addColorStop(0, '#fff');
+        gradient.addColorStop(1 - softness, '#fff');
+        gradient.addColorStop(1, 'rgba(255,255,255,0)');
+        lctx.fillStyle = gradient;
+        lctx.fillRect(-1, -1, 2, 2);
+      }
+      lctx.restore();
+    }
+
+    function draw(time) {
+      frameId = requestAnimationFrame(draw);
+      if (!running || time - lastFrame < FRAME_MS) return;
+      lastFrame = time;
+      if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !prepareVideoPreview()) return;
+      if (selecting) { drawSelection(); return; }
+      prepareVideoFrame();
+      const speed = Number($('speed').value);
+      if (speed > 0 && (speed >= MAX_FRAME_RATE || time >= nextShuffle)) reshuffle(time);
+
+      const r = hexRadius, pad = bleed;
+      const blend = Number($('facetBlend').value) / 100;
+      buildMosaic(r, pad);
+      mixFacets(blend, r);
+      if (crop) maskEllipse();
+
+      if (crop) {
+        const darkness = Number($('darkness').value) / 100;
+        if (darkness < 1) ctx.drawImage(preview, 0, 0, canvas.width, canvas.height);
+        else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+        if (darkness > 0 && darkness < 1) {
+          ctx.fillStyle = `rgba(0,0,0,${darkness})`;
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+      } else {
+        ctx.fillStyle = '#0b0c0f';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      ctx.drawImage(layer, renderBox.x, renderBox.y, renderBox.w, renderBox.h);
+    }
+
+    function releaseCamera() {
+      if (frameId) cancelAnimationFrame(frameId);
+      frameId = 0;
+      if (stream) { for (const track of stream.getTracks()) track.stop(); }
+      stream = null;
+      video.srcObject = null;
+      running = false;
+      if (selecting) endCrop(false);
+      updateCropControls();
+      $('start').disabled = false;
+      $('start').textContent = 'Start camera';
+      $('stop').disabled = true;
+    }
+
+    async function startCamera() {
+      if (starting || running) return;
+      starting = true;
+      $('start').disabled = true;
+      setError();
+      setStatus('Requesting camera permission…');
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('Camera access requires a secure page. On Android use an HTTPS website; on Ubuntu try localhost.');
+        }
+        const portrait = window.innerHeight > window.innerWidth;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: { facingMode: { ideal: 'user' },
+              width: { ideal: portrait ? 480 : 640 },
+              height: { ideal: portrait ? 854 : 480 },
+              frameRate: { ideal: 20, max: 24 } }
+          });
+        } catch (e) {
+          if (!['NotFoundError', 'OverconstrainedError'].includes(e.name)) throw e;
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+        video.srcObject = stream;
+        await video.play();
+        configureSize();
+        reshuffle();
+        running = true;
+        lastFrame = -Infinity;
+        frameId = requestAnimationFrame(draw);
+        $('intro').hidden = true;
+        $('start').textContent = 'Camera live';
+        $('stop').disabled = false;
+        updateCropControls();
+        setStatus(crop ? 'Live · selected-ellipse honeycomb shuffle' : 'Live · full-camera honeycomb shuffle');
+      } catch (e) {
+        releaseCamera();
+        const reason = e.name === 'NotAllowedError' ? 'Permission was denied. Allow the camera in the browser site settings.' :
+          e.name === 'NotReadableError' ? 'The camera may be in use by another application.' :
+          (e.message || e.name || String(e));
+        setError(reason);
+        setStatus('Camera unavailable');
+      } finally {
+        starting = false;
+      }
+    }
+    function stopCamera() {
+      releaseCamera();
+      ctx.fillStyle = '#0b0c0f';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      $('intro').hidden = false;
+      setStatus('Camera off');
+    }
+
+    $('start').addEventListener('click', startCamera);
+    $('stop').addEventListener('click', stopCamera);
+    $('chooseCrop').addEventListener('click', beginCrop);
+    $('applyCrop').addEventListener('click', () => endCrop(true));
+    $('cancelCrop').addEventListener('click', () => endCrop(false));
+    $('resetCrop').addEventListener('click', () => {
+      crop = null; configureSize(); updateCropControls(); nextShuffle = -Infinity;
+      setStatus('Live · full-camera honeycomb shuffle');
+    });
+    $('tiles').addEventListener('input', () => { $('tiles-num').textContent = $('tiles').value; configureSize(); });
+    $('speed').addEventListener('input', () => { $('speed-num').textContent = $('speed').value === '0' ? '0 · fixed' : $('speed').value; nextShuffle = -Infinity; });
+    $('vivid').addEventListener('input', () => { $('vivid-num').textContent = $('vivid').value + '%'; });
+    $('facetBlend').addEventListener('input', () => { $('facetBlend-num').textContent = $('facetBlend').value + '%'; maskKey = ''; });
+    $('softness').addEventListener('input', () => { $('softness-num').textContent = $('softness').value + '%'; });
+    $('darkness').addEventListener('input', () => { $('darkness-num').textContent = $('darkness').value + '%'; });
+    $('rotate').addEventListener('change', () => { nextShuffle = -Infinity; });
+    $('mirror').addEventListener('change', () => { nextShuffle = -Infinity; });
+    $('toggle').addEventListener('click', () => {
+      const hidden = $('panel').hidden = !$('panel').hidden;
+      $('toggle').textContent = hidden ? 'Controls' : 'Hide controls';
+      $('toggle').setAttribute('aria-expanded', String(!hidden));
+    });
+    $('fullscreen').addEventListener('click', async () => {
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
+        else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+        else setError('Full-screen mode is not available in this browser.');
+      } catch (_) { setError('The browser declined the full-screen request.'); }
+    });
+    window.addEventListener('resize', configureSize, { passive: true });
+    window.addEventListener('pagehide', releaseCamera);
+    document.addEventListener('visibilitychange', () => {
+      // Release the sensor when the user leaves the page; do not keep the camera active in background.
+      if (document.hidden && running) stopCamera();
+    });
+    configureSize();
+    updateCropControls();
+  })();
+  </script>
+</body>
+</html>
