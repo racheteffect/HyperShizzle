@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Planetary Cube</title>
+<style>
+:root{color-scheme:dark;--ink:#ededed;--muted:#aaa;--border:#363636;--panel:rgba(15,15,15,.97)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;background:#000;color:var(--ink);font:14px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+#view{position:fixed;inset:0;overflow:hidden;background:#000}
+canvas{display:block;width:100%;height:100%;background:#000;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+canvas:active{cursor:grabbing}
+#view.quiet canvas{cursor:none}
+#controls{position:fixed;z-index:10;inset:auto 0 0;display:flex;justify-content:center;padding:10px max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));pointer-events:none;opacity:1;visibility:visible;transition:opacity .2s ease,visibility .2s}
+#controls.inactive{opacity:0;visibility:hidden}
+#panel{pointer-events:auto;width:min(100%,890px);max-height:calc(100dvh - 10px);overflow:auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 3px 24px #0009;padding:12px;display:flex;flex-direction:column;gap:11px}
+#controls.inactive #panel{pointer-events:none}
+.actions{display:flex;flex-wrap:wrap;gap:7px;align-items:center;justify-content:center}
+button{min-height:42px;padding:8px 13px;border:1px solid #3c3c3c;border-radius:8px;background:#1c1c1c;color:var(--ink);font:inherit;white-space:nowrap;cursor:pointer;touch-action:manipulation}
+.switch{display:inline-flex;align-items:center;gap:7px;min-height:42px;font-size:13px;color:var(--ink);padding:0 5px;cursor:pointer;white-space:nowrap}
+.switch input{width:18px;height:18px;accent-color:#fff;cursor:pointer}
+button:hover{background:#292929}button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#auto{min-width:136px;background:#eee;color:#000;border-color:#eee;font-weight:650}
+#auto:hover{background:#fff}
+.settings{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding-top:12px;border-top:1px solid #292929}
+.control{min-width:0;display:flex;flex-direction:column;gap:5px}
+.control label{display:flex;justify-content:space-between;align-items:center;gap:5px;font-size:12px;color:var(--muted);white-space:nowrap}
+output{font-variant-numeric:tabular-nums;font-size:12px;color:#e7e7e7}
+input[type=range]{height:25px;width:100%;min-width:40px;margin:0;accent-color:#fff;cursor:pointer;touch-action:pan-y}
+@media(max-width:660px){#panel{padding:9px;gap:8px}.settings{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;padding-top:8px}.actions{gap:6px}button{padding:7px 10px;font-size:13px;min-height:38px}#auto{min-width:113px}}
+@media(max-height:440px) and (orientation:landscape){#panel{padding:8px;gap:6px}.settings{grid-template-columns:repeat(4,minmax(0,1fr));padding-top:6px;gap:7px}.actions{gap:6px}button{min-height:33px;padding:4px 8px}}
+@media(prefers-reduced-motion:reduce){#controls{transition:none}}
+</style>
+</head>
+<body>
+<main id="view"><canvas id="canvas" role="img" aria-label="Transparent perspective cube, with a fourfold planetary symbol on each of its six faces. Drag to rotate, scroll or pinch to zoom."></canvas></main>
+<div id="controls">
+<section id="panel" aria-label="Cube controls">
+  <div class="actions">
+    <button id="auto" aria-pressed="false" aria-label="Start automatic rotation" title="Toggle automatic rotation (Space)">Auto-rotate</button>
+    <button id="reset" title="Reset to face-on orientation and default size (R)">Reset view</button>
+    <button id="fullscreen" title="Toggle fullscreen (F)">Fullscreen</button>
+    <button id="hide" title="Hide or show controls (H)">Hide controls</button>
+    <label class="switch" title="Switch between a 3D cube and a 4D tesseract"><input id="tesseract" type="checkbox"> Tesseract</label>
+    <label class="switch" id="drag4Label" title="Drag in the fourth dimension instead of rotating the 3D view" hidden><input id="drag4" type="checkbox"> 4D drag</label>
+  </div>
+  <div class="settings">
+    <div class="control">
+      <label for="zoom">Size <output id="zoomValue" for="zoom">100%</output></label>
+      <input id="zoom" type="range" min="20" max="300" step="1" value="100">
+    </div>
+    <div class="control">
+      <label for="speed">Rotation speed <output id="speedValue" for="speed">10°/s</output></label>
+      <input id="speed" type="range" min="1" max="60" step="1" value="10">
+    </div>
+    <div class="control">
+      <label for="brightness">Brightness <output id="brightnessValue" for="brightness">100%</output></label>
+      <input id="brightness" type="range" min="10" max="100" step="1" value="100">
+    </div>
+    <div class="control">
+      <label for="width">Line width <output id="widthValue" for="width">1.0 px</output></label>
+      <input id="width" type="range" min=".25" max="4" step=".05" value="1">
+    </div>
+  </div>
+</section>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const canvas=$("canvas"), view=$("view"), controls=$("controls"), panel=$("panel");
+const ctx=canvas.getContext("2d",{alpha:false});
+if(!ctx)throw new Error("Canvas 2D is unavailable");
+
+// Original aligned planetary centerlines used for the fourfold PNG.
+// Source square corner coordinates: left 9, top 165, right 1162, bottom 1318.
+// All six faces reuse this precise geometry rather than an opaque texture.
+const C=686,T=165,A=[1162,T],B=[1018,1318],D=x=>[x,x+300];
+const L=D(156),V=D(73),Vlow=D(615),Sjoin=[C,732],Sbottom=[C,1168],Sright=[1122,732];
+const Jtop=[T-(Sjoin[1]-C),T],Jbottom=[1120,1120+Sjoin[1]-C];
+const Vleft=[65,727],m=(A[1]-Vleft[1])/(A[0]-Vleft[0]),b=A[1]-m*A[0],q=Sjoin[1]-C,Jx=(b-q)/(1-m),Jcross=[Jx,Jx+q];
+const sourcePaths=[
+  [[C,303],Sbottom,Sright,Sjoin],                           // Saturn
+  [Jbottom,Jtop,A,Jcross,[143,811]],                        // Jupiter
+  [[C,T],D(C),L,Sjoin],[[C,T],D(420)],                       // Mars
+  [[296,1236],V,A,[720,1240],[1150,810]],                    // Sun
+  [V,Vlow,A,Vleft],                                         // Venus
+  [[515,T],B,A,[C,T],Sbottom],                              // Mercury
+  [[889,T],B,L,A]                                           // Moon
+];
+const normalized=p=>[2*(p[0]-9)/1153-1,1-2*(p[1]-165)/1153];
+function quarter(p,k){let [x,y]=p;switch(k){case 1:return [-y,x];case 2:return [-x,-y];case 3:return [y,-x];default:return [x,y]}}
+function numberKey(n){return Math.round(n*1e10)}
+function pointKey(p){return p.map(numberKey).join(",")}
+function segmentKey(a,b){let x=pointKey(a),y=pointKey(b);return x<y?x+"|"+y:y+"|"+x}
+const faceSegments=[],seen2D=new Set();
+for(let k=0;k<4;k++){
+  for(const path of sourcePaths){
+    const points=path.map(p=>quarter(normalized(p),k));
+    for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i],key=segmentKey(a,b);
+      if(!seen2D.has(key)){seen2D.add(key);faceSegments.push([a,b])}
+    }
+  }
+}
+// Face coordinate frames are viewed from outside: horizontal (u), vertical (v),
+// and outward normal (n). There are no separately drawn edges or filled faces.
+const faceFrames=[
+  {n:[0,0,1], u:[1,0,0],v:[0,1,0]},
+  {n:[0,0,-1],u:[-1,0,0],v:[0,1,0]},
+  {n:[1,0,0],u:[0,0,-1],v:[0,1,0]},
+  {n:[-1,0,0],u:[0,0,1],v:[0,1,0]},
+  {n:[0,1,0],u:[1,0,0],v:[0,0,-1]},
+  {n:[0,-1,0],u:[1,0,0],v:[0,0,1]}
+];
+// Build a geometry from oriented square faces, merging exactly coincident
+// centerlines and vertices. The only input strokes are the fourfold symbol.
+function buildGeometry(faces){
+  const vertices=[],edges=[],vertexMap=new Map(),seen=new Set();
+  function vertexId(p){
+    const key=pointKey(p);
+    if(vertexMap.has(key))return vertexMap.get(key);
+    const id=vertices.length;vertices.push(p);vertexMap.set(key,id);return id;
+  }
+  for(const {n,u,v} of faces){
+    const map=([x,y])=>n.map((c,i)=>c+x*u[i]+y*v[i]);
+    for(const [a,b] of faceSegments){
+      const aa=map(a),bb=map(b),key=segmentKey(aa,bb);
+      if(!seen.has(key)){seen.add(key);edges.push([vertexId(aa),vertexId(bb)])}
+    }
+  }
+  return {vertices,edges};
+}
+const cubeGeometry=buildGeometry(faceFrames);
+// Construct all 24 square faces of the tesseract: the 6 faces of each of
+// the two W=±1 cubes, plus the 12 square faces joining the two cubes.
+const tesseractFaces=[];
+for(const w of [1,-1]){
+  for(const f of faceFrames)tesseractFaces.push({n:[...f.n,w],u:[...f.u,0],v:[...f.v,0]});
+}
+for(let axis=0;axis<3;axis++){
+  const fixed=[0,1,2].filter(i=>i!==axis);
+  for(const a of [-1,1])for(const b of [-1,1]){
+    const n=[0,0,0,0],u=[0,0,0,0],v=[0,0,0,1];
+    n[fixed[0]]=a;n[fixed[1]]=b;u[axis]=1;
+    tesseractFaces.push({n,u,v});
+  }
+}
+const tesseractGeometry=buildGeometry(tesseractFaces);
+let tesseract=false,geometry=cubeGeometry;
+
+// The 4D orientation is a proper rotation matrix. Plane rotations update
+// the rows directly; XW/YW/ZW move vertices through the fourth dimension.
+const identity4=()=>Array.from({length:4},(_,i)=>Array.from({length:4},(_,j)=>+(i===j)));
+let orientation4=identity4();
+function rotate4(i,j,angle){
+  const c=Math.cos(angle),s=Math.sin(angle),a=orientation4[i],b=orientation4[j];
+  orientation4[i]=a.map((x,k)=>c*x-s*b[k]);
+  orientation4[j]=a.map((x,k)=>s*x+c*b[k]);
+}
+function transform4(p){return orientation4.map(row=>row.reduce((sum,x,i)=>sum+x*p[i],0))}
+const CAMERA_4D=3.2;
+const SCALE_4D=(CAMERA_4D-1)/CAMERA_4D;
+function project4(p){
+  const q=transform4(p),f=CAMERA_4D/(CAMERA_4D-q[3])*SCALE_4D;
+  return q.slice(0,3).map(x=>x*f);
+}
+function setTesseract(value){
+  tesseract=!!value;geometry=tesseract?tesseractGeometry:cubeGeometry;
+  $("tesseract").checked=tesseract;
+  $("drag4Label").hidden=!tesseract;
+  canvas.setAttribute("aria-label",tesseract
+    ?"Perspective projection of a transparent four-dimensional tesseract with the planetary pattern on all 24 square faces."
+    :"Transparent perspective cube, with a fourfold planetary symbol on each of its six faces. Drag to rotate, scroll or pinch to zoom.");
+  lastTime=null;queueDraw();
+}
+
+// Quaternion rotation permits unrestricted manual rotation without gimbal lock.
+let orientation=[1,0,0,0]; // front face directly toward camera
+const multiply=(a,b)=>[
+  a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3],
+  a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],
+  a[0]*b[2]-a[1]*b[3]+a[2]*b[0]+a[3]*b[1],
+  a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0]
+];
+const unit=p=>{let n=Math.hypot(...p);return p.map(x=>x/n)};
+function axisAngle(x,y,z,angle){
+  const n=Math.hypot(x,y,z);
+  if(n===0||angle===0)return [1,0,0,0];
+  const h=angle/2,s=Math.sin(h)/n;return [Math.cos(h),x*s,y*s,z*s];
+}
+function rotateBy(delta){orientation=unit(multiply(delta,orientation))}
+function rotationMatrix([w,x,y,z]){return [
+  1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y),
+  2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x),
+  2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)
+]}
+function transform(p,r){return [
+  r[0]*p[0]+r[1]*p[1]+r[2]*p[2],
+  r[3]*p[0]+r[4]*p[1]+r[5]*p[2],
+  r[6]*p[0]+r[7]*p[1]+r[8]*p[2]
+]}
+let zoom=100,speed=10,brightness=100,lineWidth=1,auto=false;
+let viewport={w:1,h:1,dpr:1};
+const CAMERA_DISTANCE=4.7;
+function resize(){
+  const rect=canvas.getBoundingClientRect(), dpr=Math.min(2.5,Math.max(1,window.devicePixelRatio||1));
+  const w=Math.max(1,Math.round(rect.width*dpr)),h=Math.max(1,Math.round(rect.height*dpr));
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+  viewport={w,h,dpr};
+}
+function projectGeometry(w,h){
+  const r=rotationMatrix(orientation);
+  // Perspective projection. Zoom changes the focal scale, not the camera
+  // position; the camera always stays outside the cube and cannot clip a face.
+  const f=Math.min(w,h)*.36*(CAMERA_DISTANCE-1)*zoom/100;
+  return geometry.vertices.map(p=>{
+    const [x,y,z]=transform(tesseract?project4(p):p,r);
+    const k=f/(CAMERA_DISTANCE-z);
+    return [w/2+x*k,h/2-y*k,z];
+  });
+}
+function draw(){
+  resize();
+  const {w,h,dpr}=viewport;
+  ctx.fillStyle="#000";ctx.fillRect(0,0,w,h);
+  const pts=projectGeometry(w,h);
+  // Use solid grayscale at the selected brightness so overlap doesn't change
+  // the chosen intensity. No face fill, depth culling, border or markers.
+  const value=Math.round(255*brightness/100);
+  ctx.strokeStyle="rgb("+value+","+value+","+value+")";
+  ctx.lineWidth=lineWidth*dpr;
+  ctx.lineCap="round";ctx.lineJoin="round";
+  ctx.beginPath();
+  for(const [i,j] of geometry.edges){
+    const a=pts[i],b=pts[j];ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);
+  }
+  ctx.stroke();
+}
+
+// Only redraw continuously while rotating, or in response to interaction.
+let raf=0,lastTime=null;
+function queueDraw(){if(!raf)raf=requestAnimationFrame(frame)}
+function frame(t){
+  raf=0;
+  const dt=lastTime===null?0:Math.max(0,Math.min(.05,(t-lastTime)/1000));
+  lastTime=t;
+  if(auto&&pointers.size===0&&dt>0){
+    const angle=speed*Math.PI/180*dt;
+    if(tesseract){
+      // Actual 4D motion, rather than just spinning a projected nested cube.
+      rotate4(0,3,angle);rotate4(1,3,angle*.51);rotate4(2,3,angle*.29);
+      rotate4(0,1,angle*.13);
+    }else{
+      // Gentle 3D fixed-axis tumble.
+      rotateBy(axisAngle(.48,1,.17,angle));
+    }
+  }
+  draw();
+  if(auto)queueDraw();else lastTime=null;
+}
+function setAuto(v){
+  auto=!!v;lastTime=null;
+  $("auto").textContent=auto?"Stop rotation":"Auto-rotate";
+  $("auto").setAttribute("aria-pressed",String(auto));
+  $("auto").setAttribute("aria-label",auto?"Stop automatic rotation":"Start automatic rotation");
+  queueDraw();
+}
+function clamp(v,lo,hi){return Math.max(lo,Math.min(hi,v))}
+function setZoom(v){
+  zoom=clamp(Math.round(v),20,300);$("zoom").value=String(zoom);$("zoomValue").textContent=zoom+"%";queueDraw();
+}
+function setSpeed(v){speed=Number(v);$("speedValue").textContent=speed+"°/s";queueDraw()}
+function setBrightness(v){brightness=Number(v);$("brightnessValue").textContent=brightness+"%";queueDraw()}
+function setWidth(v){lineWidth=Number(v);$("widthValue").textContent=Number(lineWidth.toFixed(2))+" px";queueDraw()}
+function reset(){orientation=[1,0,0,0];orientation4=identity4();setAuto(false);setZoom(100);queueDraw()}
+
+// Immersive control panel. Any touch, pointer movement or keyboard action
+// temporarily reveals it, including while the cube remains still.
+let hideTimer=null,keyboardNav=false;
+function controlsHidden(){return controls.classList.contains("inactive")}
+function hideControls(){
+  clearTimeout(hideTimer);
+  controls.classList.add("inactive");view.classList.add("quiet");
+}
+function scheduleHide(){
+  clearTimeout(hideTimer);
+  hideTimer=setTimeout(()=>{
+    if(pointers.size||(keyboardNav&&panel.contains(document.activeElement)&&document.activeElement.matches(":focus-visible"))){scheduleHide();return}
+    hideControls();
+  },3800);
+}
+function showControls(){controls.classList.remove("inactive");view.classList.remove("quiet");scheduleHide()}
+function toggleControls(){if(controlsHidden())showControls();else hideControls()}
+$("auto").addEventListener("click",()=>{setAuto(!auto);showControls()});
+$("tesseract").addEventListener("change",e=>{setTesseract(e.target.checked);showControls()});
+$("drag4").addEventListener("change",showControls);
+$("reset").addEventListener("click",()=>{reset();showControls()});
+$("hide").addEventListener("click",()=>{$("hide").blur();hideControls()});
+$("zoom").addEventListener("input",e=>{setZoom(+e.target.value);showControls()});
+$("speed").addEventListener("input",e=>{setSpeed(+e.target.value);showControls()});
+$("brightness").addEventListener("input",e=>{setBrightness(+e.target.value);showControls()});
+$("width").addEventListener("input",e=>{setWidth(+e.target.value);showControls()});
+panel.addEventListener("pointerdown",()=>{keyboardNav=false;showControls()});
+panel.addEventListener("pointermove",showControls);
+panel.addEventListener("pointerleave",scheduleHide);
+panel.addEventListener("focusin",showControls);
+panel.addEventListener("focusout",scheduleHide);
+document.addEventListener("pointermove",e=>{if(e.pointerType==="mouse")showControls()});
+
+// Desktop mouse wheel and smartphone pinch zoom; one-finger/mouse drag
+// rotates freely. Two fingers can also twist the cube in the screen plane.
+const pointers=new Map();
+let pinch=null;
+function pinchState(){
+  if(pointers.size!==2)return null;
+  const [a,b]=pointers.values(),dx=b.x-a.x,dy=b.y-a.y;
+  return {dist:Math.max(1,Math.hypot(dx,dy)),angle:Math.atan2(dy,dx),zoom};
+}
+function refreshPinch(){pinch=pinchState()}
+canvas.addEventListener("pointerdown",e=>{
+  if(e.pointerType==="mouse"&&e.button!==0)return;
+  e.preventDefault();keyboardNav=false;showControls();
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});refreshPinch();
+});
+canvas.addEventListener("pointermove",e=>{
+  if(!pointers.has(e.pointerId))return;
+  const old=pointers.get(e.pointerId);
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pointers.size===1){
+    const rate=3.5/Math.max(240,Math.min(canvas.clientWidth,canvas.clientHeight));
+    const dx=e.clientX-old.x,dy=e.clientY-old.y;
+    if(tesseract&&($("drag4").checked||e.shiftKey)){rotate4(0,3,-dx*rate);rotate4(1,3,dy*rate)}
+    else rotateBy(multiply(axisAngle(0,1,0,dx*rate),axisAngle(1,0,0,dy*rate)));
+    queueDraw();
+  }else if(pointers.size===2&&pinch){
+    const now=pinchState();
+    setZoom(pinch.zoom*now.dist/pinch.dist);
+    // Wrapped change makes two-finger twists continuous through ±180°.
+    const d=now.angle-pinch.angle,wrapped=Math.atan2(Math.sin(d),Math.cos(d));
+    rotateBy(axisAngle(0,0,1,-wrapped));pinch.angle=now.angle;queueDraw();
+  }
+  showControls();
+});
+function endPointer(e){if(pointers.delete(e.pointerId)){refreshPinch();lastTime=null;scheduleHide()}}
+canvas.addEventListener("pointerup",endPointer);
+canvas.addEventListener("pointercancel",endPointer);
+canvas.addEventListener("lostpointercapture",endPointer);
+canvas.addEventListener("wheel",e=>{
+  e.preventDefault();
+  const delta=e.deltaMode===1?e.deltaY*16:e.deltaMode===2?e.deltaY*canvas.clientHeight:e.deltaY;
+  setZoom(zoom*Math.exp(-delta*.0017));showControls();
+},{passive:false});
+
+const full=$("fullscreen");
+async function fullscreen(){
+  try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
+  catch(e){full.textContent="Fullscreen unavailable"}
+}
+if(!document.fullscreenEnabled||!document.documentElement.requestFullscreen)full.hidden=true;
+full.addEventListener("click",()=>{fullscreen();showControls()});
+document.addEventListener("fullscreenchange",()=>{
+  full.textContent=document.fullscreenElement?"Exit fullscreen":"Fullscreen";queueDraw();
+});
+document.addEventListener("keydown",e=>{
+  keyboardNav=true;
+  const k=e.key.toLowerCase();
+  if(k==="h"){toggleControls();return}
+  if(k==="escape"){showControls();return}
+  showControls();
+  if(e.target.matches("input,button"))return;
+  if(e.code==="Space"){e.preventDefault();setAuto(!auto)}
+  else if(k==="r"){reset()}
+  else if(k==="f"&&!full.hidden){fullscreen()}
+  else if(k==="+"||k==="="){setZoom(zoom*1.08)}
+  else if(k==="-"){setZoom(zoom/1.08)}
+  else if(k.startsWith("arrow")){e.preventDefault();const a=.12;
+    if(tesseract&&($("drag4").checked||e.shiftKey)){
+      if(k==="arrowleft")rotate4(0,3,a);
+      if(k==="arrowright")rotate4(0,3,-a);
+      if(k==="arrowup")rotate4(1,3,-a);
+      if(k==="arrowdown")rotate4(1,3,a);
+    }else{
+      if(k==="arrowleft")rotateBy(axisAngle(0,1,0,-a));
+      if(k==="arrowright")rotateBy(axisAngle(0,1,0,a));
+      if(k==="arrowup")rotateBy(axisAngle(1,0,0,-a));
+      if(k==="arrowdown")rotateBy(axisAngle(1,0,0,a));
+    }
+    queueDraw();
+  }
+});
+window.addEventListener("resize",queueDraw);
+document.addEventListener("visibilitychange",()=>{lastTime=null;if(!document.hidden)queueDraw()});
+if(typeof ResizeObserver!=="undefined")new ResizeObserver(queueDraw).observe(view);
+setTesseract(false);$("drag4").checked=false;setAuto(false);setZoom(100);setSpeed(10);setBrightness(100);setWidth(1);
+showControls();
+</script>
+</body>
+</html>
