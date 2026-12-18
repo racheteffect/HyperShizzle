@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Sacred Circuits</title>
+<style>
+:root{color-scheme:dark;--bg:#000;--text:#fff;--muted:#a9a9a9;--border:#333;--panel:rgba(14,14,14,.97);--size:300px}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;background:#000;color:#fff;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,input{font:inherit}
+button{color:#fff;background:#1a1a1a;border:1px solid #393939;border-radius:8px;min-height:41px;cursor:pointer;white-space:nowrap;padding:8px 12px;touch-action:manipulation}
+button:hover{background:#2b2b2b}button:active{background:#3b3b3b}button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:3px}
+button:disabled{opacity:.45;cursor:default}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;background:#000}
+#presentation{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(12px,3vmin,28px);max-width:100%;pointer-events:none}
+#circuit{width:var(--size);height:var(--size);flex:none;display:block;overflow:visible}
+#circuit g{stroke:#fff;stroke-width:3.1;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#circuit circle{fill:#000}
+#caption{font-size:clamp(13px,2.8vmin,23px);font-weight:500;letter-spacing:.24em;text-align:center;white-space:nowrap;padding-left:.24em;line-height:1.3}
+#caption[hidden]{display:none}
+#controls{position:fixed;inset:auto 0 0;padding:10px max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));display:flex;justify-content:center;z-index:2;transition:opacity .18s ease,visibility .18s;opacity:1;visibility:visible;pointer-events:none}
+#controls.inactive{opacity:0;visibility:hidden}
+#panel{width:min(100%,870px);background:var(--panel);border:1px solid var(--border);border-radius:15px;padding:12px;box-shadow:0 4px 24px #0009;pointer-events:auto;display:flex;flex-direction:column;gap:11px}
+#controls.inactive #panel{pointer-events:none}
+.transport,.settings{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.transport{justify-content:center}
+.transport button{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.transport svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+#play{min-width:102px;background:#ededed;color:#000;border-color:#ededed;font-weight:650}
+#play:hover{background:#fff}
+#position{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;text-align:center;min-width:62px}
+.settings{justify-content:center;border-top:1px solid #252525;padding-top:11px}
+.setting{display:flex;align-items:center;gap:8px;min-width:190px;flex:1;max-width:310px}
+.setting label{font-size:12px;color:var(--muted);white-space:nowrap}
+input[type=range]{accent-color:#fff;min-width:48px;width:100%;cursor:pointer;height:25px;touch-action:pan-y}
+#seconds{width:68px;padding:5px 4px;border:1px solid #383838;border-radius:6px;background:#090909;color:#fff;text-align:center;font-size:12px;flex:none;appearance:textfield}
+#seconds::-webkit-inner-spin-button,#seconds::-webkit-outer-spin-button{appearance:none;margin:0}
+.unit,#sizeValue{font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted);white-space:nowrap;min-width:15px}
+.switch{display:flex;align-items:center;font-size:13px;gap:6px;cursor:pointer;white-space:nowrap;min-height:40px;padding:0 4px}
+.switch input{accent-color:#fff;width:18px;height:18px;cursor:pointer}
+@media(max-width:580px){
+  #panel{gap:8px;padding:9px;border-radius:12px}
+  .transport{gap:6px}
+  .transport button{min-height:42px;padding:7px 9px}
+  #play{min-width:80px}
+  #position{min-width:50px;font-size:12px}
+  .transport .button-text{display:none}
+  .settings{justify-content:space-between;gap:7px;padding-top:7px}
+  .setting{flex:1 1 100%;max-width:none;min-width:0}
+  .setting label{width:58px}
+  #sizeValue{min-width:44px;text-align:right}
+  .switch{min-height:30px}
+}
+@media(max-height:430px) and (orientation:landscape){
+  #panel{width:min(100%,850px);padding:7px;gap:5px}
+  .settings{padding-top:5px}
+  .transport button{min-height:34px;padding:4px 9px}
+  .switch{min-height:30px}
+}
+@media(prefers-reduced-motion:reduce){#controls{transition:none}}
+</style>
+</head>
+<body>
+<main id="stage" aria-label="Sacred circuit symbol presentation">
+  <div id="presentation">
+    <svg id="circuit" viewBox="-55 -55 110 110" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Center"></svg>
+    <div id="caption">CENTER</div>
+  </div>
+</main>
+<div id="controls">
+  <section id="panel" aria-label="Slideshow controls">
+    <div class="transport">
+      <button id="restart" title="Restart from symbol 1" aria-label="Restart"><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 6M3 11V4m0 7h7"/></svg><span class="button-text">Restart</span></button>
+      <button id="prev" title="Previous symbol (Left arrow)" aria-label="Previous symbol"><svg viewBox="0 0 24 24"><path d="M7 5v14M19 5l-10 7 10 7z"/></svg></button>
+      <button id="play" title="Play or pause (Space)" aria-label="Play"><svg id="playIcon" viewBox="0 0 24 24"><path d="m8 4 13 8-13 8z"/></svg><span id="playText">Play</span></button>
+      <button id="next" title="Next symbol (Right arrow)" aria-label="Next symbol"><svg viewBox="0 0 24 24"><path d="M17 5v14M5 5l10 7-10 7z"/></svg></button>
+      <span id="position" aria-label="Slide number">1 / 15</span>
+      <button id="fullscreen" title="Toggle fullscreen (F)" aria-label="Enter fullscreen"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg><span class="button-text">Fullscreen</span></button>
+    </div>
+    <div class="settings">
+      <div class="setting">
+        <label for="speed">Interval</label>
+        <input id="speed" type="range" min="0" max="1000" step="1" aria-label="Seconds per symbol, logarithmic scale">
+        <input id="seconds" type="number" min=".05" max="300" step=".01" value="1" inputmode="decimal" aria-label="Seconds per symbol">
+        <span class="unit">s</span>
+      </div>
+      <div class="setting">
+        <label for="size">Size</label>
+        <input id="size" type="range" min="10" max="100" step="1" value="70">
+        <span id="sizeValue">70%</span>
+      </div>
+      <label class="switch"><input id="labels" type="checkbox" checked> Names</label>
+    </div>
+  </section>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const path=d=>'<path d="'+d+'"/>';
+const circ=(x,y,r=8)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'"/>';
+// All fifteen circuits are hand-drawn vector traces of the supplied reference.
+const circuits=[
+ {name:"CENTER",art:path("M-44 0H44 M0 -44V44")+circ(0,0)},
+ {name:"EXPAND",art:path("M-36 0H36 M0 -36V36")+circ(-36,0)+circ(36,0)+circ(0,-36)+circ(0,36)},
+ {name:"BALANCE",art:path("M-36 0H36 M0 -36V36")+circ(-36,0)+circ(36,0)+circ(0,-36)+circ(0,36)+circ(0,0)},
+ {name:"PREPARE",art:path("M-44 -18H44 M-44 0H44 M-44 18H44 M0 -32V32")+circ(0,0)},
+ {name:"EXPRESS",art:path("M-44 -18H-15 M15 -18H44 M-44 0H44 M-44 18H-15 M15 18H44 M-15 -32V32 M15 -32V32")+circ(0,0)},
+ {name:"EXTEND",art:path("M-31 0H31 M0 -28V28 M-44 -13L-31 0 -44 13 M44 -13L31 0 44 13")+circ(0,0)},
+ {name:"UNLOCK",art:path("M-44 -26L-31 -13H31L44 -26 M-44 26L-31 13H31L44 26 M0 -28V28")+circ(0,0)},
+ {name:"FLOW",art:path("M-44 -26L-31 -13H31L44 -26 M-44 26L-31 13H31L44 26 M0 -28V28")+circ(0,-26)+circ(0,26)},
+ {name:"RECEIVE",art:path("M-45 -15H-18V15H-45 M45 -15H18V15H45 M-45 0H45 M0 -27V27")+circ(0,-27)+circ(0,27)},
+ {name:"RELATE",art:path("M-18 -44V-12H18V-44 M-18 44V12H18V44 M0 -36V36")+circ(0,-36)+circ(0,36)},
+ {name:"REALIZE",art:path("M-18 -44V-29L0 -11 18 -29V-44 M0 -11V11 M-18 44V29L0 11 18 29V44 M-26 0H26")+circ(-26,0)+circ(26,0)},
+ {name:"ACT",art:path("M18 -39L-15 -20V15H15V-20H-15 M15 15L-18 39 M-26 0H26")+circ(-26,0)+circ(26,0)},
+ {name:"TRANSFORM",art:path("M0 0V-39L34 -20 M0 0L-33 19V-20 M0 0L34 20 0 39")+circ(0,0)},
+ {name:"CONNECT",art:path("M0 -28L-24 13H24Z M-25 -15L0 1 25 -15 M0 1V32")+circ(-27,-18)+circ(27,-18)+circ(0,33)},
+ {name:"MANIFEST",art:path("M0 -25L-22 14H22Z M0 -25L5 -34 M-22 14H-35 M22 14L29 26")+circ(6,-36)+circ(-36,14)+circ(30,27)}
+];
+const MIN=.05,MAX=300;
+let index=0,playing=false,seconds=1,zoom=70,slideTimer=null,hideTimer=null;
+const stage=$("stage"), controls=$("controls"), circuit=$("circuit"), caption=$("caption");
+function render(){
+  const item=circuits[index];
+  circuit.innerHTML='<g>'+item.art+'</g>';
+  circuit.setAttribute("aria-label",item.name);
+  caption.textContent=item.name;
+  $("position").textContent=(index+1)+" / "+circuits.length;
+}
+function drawSize(){
+  const captionSpace=$("labels").checked ? caption.getBoundingClientRect().height+Math.min(28,Math.max(12,Math.min(stage.clientWidth,stage.clientHeight)*.03))+18 : 0;
+  const maxSize=Math.max(20,Math.min(stage.clientWidth-24,stage.clientHeight-24-captionSpace));
+  stage.style.setProperty("--size",(maxSize*zoom/100)+"px");
+}
+function setZoom(value){
+  zoom=Math.max(10,Math.min(100,Math.round(value)));
+  $("size").value=zoom;
+  $("sizeValue").textContent=zoom+"%";
+  drawSize();
+}
+function slideTo(value){
+  index=(value+circuits.length)%circuits.length;
+  render();
+  schedule();
+}
+function schedule(){
+  clearTimeout(slideTimer);
+  slideTimer=null;
+  if(playing && !document.hidden){
+    slideTimer=setTimeout(()=>{slideTo(index+1)},seconds*1000);
+  }
+}
+function showControls(){
+  controls.classList.remove("inactive");
+  clearTimeout(hideTimer);
+  if(playing)hideTimer=setTimeout(hideControls,2600);
+}
+function hideControls(){
+  if(!playing)return;
+  if(controls.contains(document.activeElement) && (
+    document.activeElement.matches(':focus-visible')
+  )){hideTimer=setTimeout(hideControls,1200);return;}
+  controls.classList.add("inactive");
+}
+function setPlaying(value){
+  playing=value;
+  $("playText").textContent=playing?"Pause":"Play";
+  $("play").setAttribute("aria-label",playing?"Pause":"Play");
+  $("playIcon").innerHTML=playing?'<path d="M8 5v14M16 5v14"/>':'<path d="m8 4 13 8-13 8z"/>';
+  showControls();
+  schedule();
+}
+function toSlider(value){return Math.round(1000*Math.log(value/MIN)/Math.log(MAX/MIN))}
+function fromSlider(value){return MIN*Math.pow(MAX/MIN,value/1000)}
+function sensiblePrecision(v){return +(v<1?v.toFixed(2):v<10?v.toFixed(2):v<60?v.toFixed(1):v.toFixed(0))}
+function setSeconds(value,sync=true){
+  if(!Number.isFinite(value))value=seconds;
+  seconds=Math.max(MIN,Math.min(MAX,value));
+  if(sync)$("speed").value=toSlider(seconds);
+  $("seconds").value=+seconds.toFixed(2);
+  $("speed").setAttribute("aria-valuetext",seconds+" seconds");
+  schedule();
+}
+$("speed").addEventListener("input",e=>{setSeconds(sensiblePrecision(fromSlider(+e.target.value)),false);showControls()});
+$("seconds").addEventListener("change",e=>{setSeconds(e.target.valueAsNumber);e.target.blur();showControls()});
+$("seconds").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();e.target.blur()}});
+$("size").addEventListener("input",e=>{setZoom(+e.target.value);showControls()});
+$("labels").addEventListener("change",e=>{caption.hidden=!e.target.checked;drawSize();showControls()});
+$("prev").addEventListener("click",()=>slideTo(index-1));
+$("next").addEventListener("click",()=>slideTo(index+1));
+$("restart").addEventListener("click",()=>slideTo(0));
+$("play").addEventListener("click",()=>setPlaying(!playing));
+const fullButton=$("fullscreen");
+function toggleFullscreen(){
+  if(document.fullscreenElement){
+    document.exitFullscreen?.().catch(()=>{});
+  } else {
+    document.documentElement.requestFullscreen?.().catch(()=>{});
+  }
+}
+if(!document.documentElement.requestFullscreen || !document.fullscreenEnabled)fullButton.hidden=true;
+fullButton.addEventListener("click",toggleFullscreen);
+document.addEventListener("fullscreenchange",()=>{
+  fullButton.setAttribute("aria-label",document.fullscreenElement?"Exit fullscreen":"Enter fullscreen");
+  fullButton.querySelector(".button-text").textContent=document.fullscreenElement?"Exit full":"Fullscreen";
+  drawSize();
+});
+document.addEventListener("visibilitychange",schedule);
+document.addEventListener("pointermove",e=>{if(e.pointerType==="mouse")showControls()});
+controls.addEventListener("pointerdown",showControls);
+controls.addEventListener("pointermove",showControls);
+controls.addEventListener("keyup",showControls);
+controls.addEventListener("focusin",showControls);
+stage.addEventListener("wheel",e=>{
+  e.preventDefault();
+  const delta=e.deltaMode===1?e.deltaY*16:e.deltaMode===2?e.deltaY*stage.clientHeight:e.deltaY;
+  setZoom(zoom*Math.exp(-delta*.0018));
+  showControls();
+},{passive:false});
+const touches=new Map();
+let pinchStart=0, pinchZoom=zoom;
+function distance(){const [a,b]=touches.values();return Math.hypot(a.x-b.x,a.y-b.y)}
+stage.addEventListener("pointerdown",e=>{
+  showControls();
+  if(e.pointerType!=="touch"&&e.pointerType!=="pen")return;
+  stage.setPointerCapture(e.pointerId);
+  touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(touches.size===2){pinchStart=distance();pinchZoom=zoom}
+});
+stage.addEventListener("pointermove",e=>{
+  if(!touches.has(e.pointerId))return;
+  touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(touches.size===2&&pinchStart>0){setZoom(pinchZoom*distance()/pinchStart);showControls()}
+});
+function removeTouch(e){touches.delete(e.pointerId);pinchStart=0;if(touches.size===2){pinchStart=distance();pinchZoom=zoom}}
+stage.addEventListener("pointerup",removeTouch);
+stage.addEventListener("pointercancel",removeTouch);
+stage.addEventListener("lostpointercapture",removeTouch);
+document.addEventListener("keydown",e=>{
+  showControls();
+  if(e.target.matches('input,button'))return;
+  if(e.code==="Space"){e.preventDefault();setPlaying(!playing)}
+  else if(e.key==="ArrowRight"){e.preventDefault();slideTo(index+1)}
+  else if(e.key==="ArrowLeft"){e.preventDefault();slideTo(index-1)}
+  else if(e.key==="Home"){e.preventDefault();slideTo(0)}
+  else if(e.key==="+"||e.key==="="){setZoom(zoom+5)}
+  else if(e.key==="-"){setZoom(zoom-5)}
+  else if(e.key.toLowerCase()==="f"){toggleFullscreen()}
+  else if(e.key==="Escape"&&playing){setPlaying(false)}
+});
+window.addEventListener("resize",drawSize);
+if(typeof ResizeObserver!=="undefined")new ResizeObserver(drawSize).observe(stage);
+render();setSeconds(seconds);setZoom(zoom);
+</script>
+</body>
+</html>
